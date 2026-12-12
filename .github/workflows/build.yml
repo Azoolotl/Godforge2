@@ -34,7 +34,6 @@ jobs:
           for path in java_root.rglob("*.java"):
               original = path.read_text(encoding="utf-8")
               updated = original.replace(".getPos()", ".getEntityPos()")
-              # These are ray/block hit-result APIs, not Entity position APIs.
               updated = updated.replace("hit.getEntityPos()", "hit.getPos()")
               updated = updated.replace("h.getEntityPos()", "h.getPos()")
               if updated != original:
@@ -54,15 +53,9 @@ jobs:
               "return source.getPermissions().hasPermission("
               "new Permission.Level(PermissionLevel.fromLevel(2)));"
           )
-          compat = compat.replace(
-              "e.velocityModified = true;",
-              # addVelocity routes through the 1.21.11 velocity-sync path.
-              "e.addVelocity(Vec3d.ZERO);"
-          )
+          compat = compat.replace("e.velocityModified = true;", "e.addVelocity(Vec3d.ZERO);")
           compat_path.write_text(compat, encoding="utf-8")
-
-          print("Updated Entity position calls in:", ", ".join(changed_files))
-          print("Updated 1.21.11 command permission and velocity-sync APIs.")
+          print("Applied API compatibility updates to", len(changed_files), "Java files.")
           PY
 
       - name: Set up Java 21
@@ -79,10 +72,19 @@ jobs:
       - name: Build remapped mod JAR
         run: gradle clean build --no-daemon
 
+      - name: Collect distributable JAR
+        shell: bash
+        run: |
+          mkdir -p dist
+          find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' -print
+          jar_file="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' | head -n 1)"
+          test -n "$jar_file"
+          cp "$jar_file" dist/
+
       - name: Upload distributable JAR
         uses: actions/upload-artifact@v4
         with:
           name: godforge-fabric-1.21.11
-          path: build/libs/*-remapped.jar
+          path: dist/*.jar
           if-no-files-found: error
           retention-days: 30
