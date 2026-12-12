@@ -24,6 +24,47 @@ jobs:
           test -f gradle.properties
           test -f src/main/resources/fabric.mod.json
 
+      - name: Apply Minecraft 1.21.11 Yarn API fixes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          java_root = Path("src/main/java")
+          changed_files = []
+          for path in java_root.rglob("*.java"):
+              original = path.read_text(encoding="utf-8")
+              updated = original.replace(".getPos()", ".getEntityPos()")
+              # These are ray/block hit-result APIs, not Entity position APIs.
+              updated = updated.replace("hit.getEntityPos()", "hit.getPos()")
+              updated = updated.replace("h.getEntityPos()", "h.getPos()")
+              if updated != original:
+                  path.write_text(updated, encoding="utf-8")
+                  changed_files.append(str(path))
+
+          compat_path = java_root / "dev/azoolotl/godforged/util/Compat.java"
+          compat = compat_path.read_text(encoding="utf-8")
+          compat = compat.replace(
+              "import net.minecraft.entity.Entity;",
+              "import net.minecraft.entity.Entity;\n"
+              "import net.minecraft.command.permission.Permission;\n"
+              "import net.minecraft.command.permission.PermissionLevel;"
+          )
+          compat = compat.replace(
+              "return source.hasPermissionLevel(2);",
+              "return source.getPermissions().hasPermission("
+              "new Permission.Level(PermissionLevel.fromLevel(2)));"
+          )
+          compat = compat.replace(
+              "e.velocityModified = true;",
+              # addVelocity routes through the 1.21.11 velocity-sync path.
+              "e.addVelocity(Vec3d.ZERO);"
+          )
+          compat_path.write_text(compat, encoding="utf-8")
+
+          print("Updated Entity position calls in:", ", ".join(changed_files))
+          print("Updated 1.21.11 command permission and velocity-sync APIs.")
+          PY
+
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
